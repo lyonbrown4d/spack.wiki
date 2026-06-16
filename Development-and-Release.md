@@ -14,7 +14,7 @@ This page covers local development, tests, profiling, CI, and release flow.
 - `collectionx`, `lo`, `mo` for collection and option-style helpers
 - `gocron` for internal scheduled tasks
 - `observabilityx` for metrics integration
-- GoReleaser for GitHub Release and GHCR images
+- GoReleaser for GitHub Release, GHCR images, and Docker Hub images
 
 Main stack:
 
@@ -24,7 +24,7 @@ Main stack:
 - `collectionx`, `lo`, `mo` for collection and option-style helpers
 - `gocron` for internal scheduled tasks
 - `observabilityx` for metrics integration
-- GoReleaser for GitHub Release and GHCR images
+- GoReleaser for GitHub Release, GHCR images, and Docker Hub images
 
 ## 常用开发命令 / Common Development Commands
 
@@ -149,17 +149,20 @@ GoReleaser 发布：
 - GitHub Release archives
 - checksums
 - GHCR container images
+- Docker Hub container images
 
 GoReleaser publishes:
 
 - GitHub Release archives
 - checksums
 - GHCR container images
+- Docker Hub container images
 
 镜像仓库：
 
 ```text
 ghcr.io/lyonbrown4d/spack
+lyonbrown4d/spack
 ```
 
 Tags：
@@ -183,7 +186,17 @@ flowchart LR
     GoReleaser --> Archives["GitHub Release archives"]
     GoReleaser --> Checksums["checksums.txt"]
     GoReleaser --> GHCR["ghcr.io/lyonbrown4d/spack"]
+    GoReleaser --> DockerHub["lyonbrown4d/spack"]
 ```
+
+## Docker Hub Credentials
+
+Release workflow 需要两个 repository secrets：
+
+- `DOCKERHUB_USERNAME`: Docker Hub username, currently `lyonbrown4d`
+- `DOCKERHUB_TOKEN`: Docker Hub Access Token with image push permission
+
+The Release workflow logs in to both GHCR and Docker Hub before running GoReleaser.
 
 ## 本地发布校验 / Local Release Validation
 

@@ -1,8 +1,8 @@
 # 容器部署 / Container Deployment
 
-SPACK 的主要使用方式是作为前端构建产物的 runtime image。发布镜像位于 GitHub Container Registry。
+SPACK 的主要使用方式是作为前端构建产物的 runtime image。发布镜像位于 GitHub Container Registry 和 Docker Hub。
 
-The primary way to use SPACK is as a runtime image for frontend build outputs. Published images live in GitHub Container Registry.
+The primary way to use SPACK is as a runtime image for frontend build outputs. Published images live in GitHub Container Registry and Docker Hub.
 
 ## 镜像 / Images
 
@@ -10,6 +10,9 @@ The primary way to use SPACK is as a runtime image for frontend build outputs. P
 docker pull ghcr.io/lyonbrown4d/spack:latest
 docker pull ghcr.io/lyonbrown4d/spack:alpine
 docker pull ghcr.io/lyonbrown4d/spack:debian
+docker pull lyonbrown4d/spack:latest
+docker pull lyonbrown4d/spack:alpine
+docker pull lyonbrown4d/spack:debian
 ```
 
 Tag 规则：
