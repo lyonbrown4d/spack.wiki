@@ -1,13 +1,31 @@
 # SPACK Wiki
 
+## 中文
+
+- [首页](Home-zh)
+- [AOT 编译与运行时](AOT-Compile-and-Runtime-zh)
+- [快速开始](Quick-Start)
+- [配置参考](Configuration)
+- [容器部署](Container-Deployment)
+- [架构设计](Architecture)
+- [请求生命周期](Request-Lifecycle)
+- [压缩与图片](Compression-and-Images)
+- [缓存与性能](Cache-and-Performance)
+- [可观测性](Observability)
+- [开发与发布](Development-and-Release)
+- [常见问题](FAQ)
+
+## English
+
 - [Home](Home)
-- [快速开始 / Quick Start](Quick-Start)
-- [配置参考 / Configuration](Configuration)
-- [容器部署 / Container Deployment](Container-Deployment)
-- [架构设计 / Architecture](Architecture)
-- [请求生命周期 / Request Lifecycle](Request-Lifecycle)
-- [压缩与图片 / Compression and Images](Compression-and-Images)
-- [缓存与性能 / Cache and Performance](Cache-and-Performance)
-- [可观测性 / Observability](Observability)
-- [开发与发布 / Development and Release](Development-and-Release)
+- [AOT Compile and Runtime](AOT-Compile-and-Runtime)
+- [Quick Start](Quick-Start)
+- [Configuration](Configuration)
+- [Container Deployment](Container-Deployment)
+- [Architecture](Architecture)
+- [Request Lifecycle](Request-Lifecycle)
+- [Compression and Images](Compression-and-Images)
+- [Cache and Performance](Cache-and-Performance)
+- [Observability](Observability)
+- [Development and Release](Development-and-Release)
 - [FAQ](FAQ)
