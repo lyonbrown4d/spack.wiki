@@ -18,7 +18,9 @@ SPACK 正在从“面向容器化前端应用的静态资源运行时”，演�
 | --- | --- |
 | [AOT 编译与运行时](AOT-Compile-and-Runtime-zh) | 编译器与运行时拆分、`.spack` 归档格式、预优化方案。 |
 | [快速开始](Quick-Start) | 当前运行时用法和本地验证。 |
-| [配置参考](Configuration) | 当前配置来源、环境变量和命令行参数。 |
+| [配置参考](Configuration-zh) | 当前配置来源、环境变量和命令行参数。 |
+| [运维检查](Operations-zh) | 部署预检、资源扫描和运行时模式检查。 |
+| [可靠性与一致性契约](Reliability-and-Consistency-Contract-zh) | 协议覆盖、缓存一致性和发布可靠性门禁。 |
 | [容器部署](Container-Deployment) | 当前容器部署方式。 |
 | [架构设计](Architecture) | 当前运行时架构。 |
 | [请求生命周期](Request-Lifecycle) | 当前 HTTP 请求处理流程。 |

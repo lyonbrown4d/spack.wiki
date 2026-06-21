@@ -19,6 +19,8 @@ Frontend build output
 | [AOT Compile and Runtime](AOT-Compile-and-Runtime) | Compiler/runtime split, `.spack` archive format, and pre-optimization plan. |
 | [Quick Start](Quick-Start) | Current runtime usage and local verification. |
 | [Configuration](Configuration) | Current configuration sources, environment variables, and flags. |
+| [Operations](Operations) | Deployment preflight, asset inspection, and runtime mode checks. |
+| [Reliability and Consistency Contract](Reliability-and-Consistency-Contract) | Protocol coverage, cache consistency, and release reliability gates. |
 | [Container Deployment](Container-Deployment) | Current container deployment patterns. |
 | [Architecture](Architecture) | Current runtime architecture. |
 | [Request Lifecycle](Request-Lifecycle) | Current HTTP request flow. |
