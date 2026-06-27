@@ -13,6 +13,7 @@
 - [请求生命周期](Request-Lifecycle)
 - [压缩与图片](Compression-and-Images)
 - [缓存与性能](Cache-and-Performance)
+- [性能基线](Performance-Baseline-zh)
 - [可观测性](Observability)
 - [开发与发布](Development-and-Release)
 - [常见问题](FAQ)
@@ -30,6 +31,8 @@
 - [Request Lifecycle](Request-Lifecycle)
 - [Compression and Images](Compression-and-Images)
 - [Cache and Performance](Cache-and-Performance)
+- [Performance Baseline](Performance-Baseline)
 - [Observability](Observability)
 - [Development and Release](Development-and-Release)
 - [FAQ](FAQ)
+

@@ -26,6 +26,7 @@ Frontend build output
 | [Request Lifecycle](Request-Lifecycle) | Current HTTP request flow. |
 | [Compression and Images](Compression-and-Images) | Current compression and image variant behavior. |
 | [Cache and Performance](Cache-and-Performance) | Cache, prepared snapshots, and performance notes. |
+| [Performance Baseline](Performance-Baseline) | Reproducible local AOT benchmark environment and results. |
 | [Observability](Observability) | Metrics, health checks, debug endpoints, and dashboards. |
 | [Development and Release](Development-and-Release) | Local development, tests, profiling, and releases. |
 | [FAQ](FAQ) | Operational notes and common questions. |

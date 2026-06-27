@@ -26,6 +26,7 @@ SPACK 正在从“面向容器化前端应用的静态资源运行时”，演�
 | [请求生命周期](Request-Lifecycle) | 当前 HTTP 请求处理流程。 |
 | [压缩与图片](Compression-and-Images) | 当前压缩和图片变体行为。 |
 | [缓存与性能](Cache-and-Performance) | 缓存、prepared snapshot 和性能说明。 |
+| [性能基线](Performance-Baseline-zh) | 可复现的本地 AOT 基准环境和测试结果。 |
 | [可观测性](Observability) | 指标、健康检查、调试端点和仪表盘。 |
 | [开发与发布](Development-and-Release) | 本地开发、测试、性能分析和发布。 |
 | [常见问题](FAQ) | 运行行为和常见问题。 |
@@ -47,3 +48,5 @@ SPACK 应该把前端构建产物视为不可变应用产物。
 编译器可以比较重，因为它运行在 CI 或镜像构建阶段。它可以包含 libvips、压缩器、清单分析器和校验工具。
 
 运行时应该保持很小。默认运行时不应该包含 libvips 或动态优化流水线。它只需要加载 `.spack` 编译产物，选择预计算好的响应计划，然后发送字节。
+
+
