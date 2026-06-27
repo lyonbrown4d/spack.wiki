@@ -2,7 +2,14 @@
 
 ## Status
 
-This page records the target architecture for the SPACK compiler/runtime split. It is a design direction, not a statement that all features already exist.
+This page records the current SPACK compiler/runtime split and the remaining design direction.
+
+As of `v2.0.3`, SPACK publishes separate runtime and compiler artifacts:
+
+- `spack-runtime` serves either a normal frontend `dist` directory or a compiler-produced `.spack` bundle.
+- `spack-compiler` performs build-time optimization and writes `.spack` bundles.
+- Compression and image generation belong to the compiler path, not the production runtime path.
+- The runtime does not require libvips.
 
 ## Goal
 
@@ -11,8 +18,17 @@ SPACK should compile frontend build output into an immutable, pre-optimized `.sp
 ```text
 Frontend build output
 -> spack-compiler compile ./dist -o app.spack
+-> spack-compiler verify app.spack
 -> spack-runtime serve ./app.spack
 -> HTTP static delivery
+```
+
+Direct directory serving remains supported for compatibility and simple deployments:
+
+```text
+Frontend build output
+-> spack-runtime serve ./dist
+-> HTTP static delivery without AOT pre-optimization
 ```
 
 The compiler can be heavy. The runtime should be small.
@@ -22,67 +38,64 @@ The compiler can be heavy. The runtime should be small.
 | Artifact | Role |
 | --- | --- |
 | `spack-compiler` | Build-time tool. Scans assets, creates variants, writes `.spack`, verifies and reports. |
-| `spack-runtime` | Production runtime. Loads `.spack`, selects response plans, sends payloads. |
-| `spack-all-in-one` | Optional developer image or convenience binary. Not the smallest production path. |
+| `spack-runtime` | Production runtime. Loads `.spack` or serves a local directory, selects response plans, sends payloads. |
+| `spack` runtime image | Debian slim runtime image by default. |
+| `spack:alpine` runtime image | Alpine runtime flavor. |
+| `spack-compiler` image | Debian slim compiler image with libvips runtime dependencies. |
 
 ## Why split compiler and runtime
 
-The current runtime can scan files, compute metadata, generate compression variants, generate image variants, rebuild catalogs, and manage artifact caches.
+A static delivery runtime should not carry build-time image and compression machinery in production.
 
-Those capabilities are useful, but they increase production binary size, image size, startup work, memory use, background goroutines, and runtime uncertainty.
+The AOT model moves deterministic work to build time. Production becomes a data plane:
 
-The AOT model moves deterministic work to build time. Production becomes a data plane.
+- no runtime image pipeline
+- no runtime compression pipeline
+- no source watcher for bundles
+- no artifact cache janitor for bundles
+- no repeated bundle decompression per request
 
 ## `.spack` file model
 
-V1 should use an archive-like file, not a pure opaque binary blob.
-
-The recommended format is a store-only archive with a runtime binary index:
+Current bundles use zstd compression at the bundle level plus SPACK metadata for runtime loading and verification.
 
 ```text
 app.spack
 
-files/
-  index.html
-  assets/app.js
-  assets/app.css
-  assets/logo.png
-
-blobs/
-  sha256/<hash>
-  sha256/<hash>
-  sha256/<hash>
-
-.spack/
-  index.bin
-  manifest.json
-  report.json
-  checksums.json
+bundle header
+metadata / index
+compressed payload section
+verification data
 ```
 
-The archive is similar to a ZIP container, but entries must be stored without archive-level compression.
+The important runtime contract is not the internal container implementation. The contract is:
 
-Do not apply whole-archive compression. Each resource can already have Brotli, Gzip, Zstd, or image variants. Whole-archive compression makes Range and offset delivery harder.
+- The compiler writes a deterministic bundle for the same input and configuration.
+- The compiler can verify the bundle before it is shipped.
+- The runtime validates the bundle at startup.
+- The runtime extracts the bundle once during startup into a managed temporary directory.
+- Requests are served from the extracted local files, not by decompressing `.spack` on every request.
 
-## Archive rules
+Startup extraction keeps the runtime simple and preserves efficient local file serving behavior. It also avoids keeping the whole bundle payload in memory.
+
+## Bundle rules
 
 The compiler must enforce these rules:
 
-- All entries are store-only.
 - Entry paths are UTF-8 and normalized with `/` separators.
 - Absolute paths are rejected.
 - `..` path traversal is rejected.
 - Backslash paths are rejected.
 - Symlinks are rejected.
-- `.spack/` is reserved for SPACK metadata.
+- SPACK metadata paths are reserved.
 - Entries are sorted for reproducible output.
 - Timestamps are fixed by reproducible mode or `SOURCE_DATE_EPOCH`.
 - File permissions are normalized.
-- ZIP64 must be supported for large bundles.
+- Bundle verification must reject malformed metadata, invalid paths, and truncated payloads.
 
 ## Runtime index
 
-`.spack/index.bin` is the hot-path runtime index. The runtime should not scan archive file names for each request.
+The runtime should not scan source directories or bundle entries on every request.
 
 The index should contain:
 
@@ -92,17 +105,16 @@ The index should contain:
 - Header table.
 - Variant table.
 - Blob table.
-- Archive entry table.
 - Integrity metadata.
 
-A response points to a blob. A blob points to an archive entry and byte range.
+A response points to a payload prepared by the compiler or by the direct directory catalog.
 
 ```text
 route path
 -> route id
 -> selected response id
--> blob id
--> archive entry offset + length
+-> selected encoding variant
+-> local extracted file or direct source file
 -> payload delivery
 ```
 
@@ -141,9 +153,9 @@ The runtime selects variants from `Accept-Encoding` by table lookup.
 
 ### Image variants
 
-Image generation belongs in the compiler by default.
+Image generation belongs in the compiler.
 
-The compiler can use libvips to generate width and format variants. The runtime does not need libvips.
+The compiler uses libvips-capable builds/images to generate width and format variants. The runtime does not need libvips.
 
 The compiler should enforce:
 
@@ -157,7 +169,7 @@ The compiler should enforce:
 
 ### Blob deduplication
 
-The compiler hashes payloads and stores identical content once.
+The compiler hashes payloads and stores identical content once when the bundle layout supports it.
 
 Deduplication applies to original files, compression variants, image variants, and duplicated files in the source tree.
 
@@ -174,17 +186,6 @@ The compiler should order hot startup assets close together:
 
 Large downloads, source maps, and cold assets should be placed later.
 
-### Memory cache plan
-
-The compiler can mark blobs as:
-
-- `hot`.
-- `critical`.
-- `memoryEligible`.
-- `rangeEligible`.
-
-The runtime can load eligible small blobs under a memory budget without scanning the archive.
-
 ### HTML and manifest analysis
 
 The compiler can analyze `index.html`, Vite manifests, Webpack manifests, Rspack manifests, and custom asset manifests.
@@ -197,18 +198,18 @@ V1 should prefer `Link` response headers over rewriting HTML.
 
 The compiler prepares metadata for ETag, HEAD, 304, Range, 206, and 416 responses.
 
-V1 should prefer identity payloads for Range requests and avoid byte-range serving of precompressed variants.
+Range requests should prefer identity payloads and avoid byte-range serving of precompressed variants.
 
 ## Runtime responsibilities
 
 The runtime should:
 
-- Open `.spack`.
-- Validate header and index bounds.
-- Load `index.bin`.
+- Open `.spack` or a local source directory.
+- Validate bundle metadata and bounds at startup.
+- Extract `.spack` bundles once during startup into a managed temporary directory.
 - Build or load route lookup.
 - Select response plans.
-- Serve payloads by archive entry offset.
+- Serve local extracted files or direct source files.
 - Support health checks, metrics, logging, and graceful shutdown.
 
 The runtime should not include by default:
@@ -216,50 +217,56 @@ The runtime should not include by default:
 - libvips.
 - Runtime image pipeline.
 - Runtime compression pipeline.
-- Source watcher.
-- Catalog rescan.
-- Artifact janitor.
-- Dynamic artifact cache.
-- Runtime hashing of source files.
+- Source watcher for bundle mode.
+- Catalog rescan for bundle mode.
+- Artifact janitor for bundle mode.
+- Dynamic artifact cache for bundle mode.
+- Runtime hashing of source files for bundle mode.
 
-## Verification
+## Verification and inspection
 
 `spack-compiler verify app.spack` should support full verification.
+
+`spack-compiler decompile app.spack` should support extracting or inspecting bundle content for CI and debugging.
 
 `spack-runtime serve app.spack` should support fast startup verification.
 
 Verification should cover:
 
-- Archive entry rules.
-- `index.bin` format version.
+- Bundle path rules.
+- Metadata format version.
 - Section bounds.
 - Route references.
 - Response references.
 - Blob references.
-- Archive entry offsets.
-- Blob hashes.
+- Payload hashes.
 - Bundle hash.
 
-## Implementation phases
+## Implementation status
 
-| Phase | Deliverable |
+| Area | Status |
 | --- | --- |
-| 1 | Introduce `PayloadRef` and unify file, memory, and archive payload delivery. |
-| 2 | Introduce compile IR independent of Fiber and Go memory layout. |
-| 3 | Implement `.spack` archive writer and `index.bin`. |
-| 4 | Add `spack-compiler compile ./dist -o app.spack`. |
-| 5 | Add `spack-runtime serve ./app.spack`. |
-| 6 | Move compression and image generation to compiler. |
-| 7 | Add manifest analysis, layout optimization, signatures, overlays, mmap, and offset sendfile. |
+| Runtime direct directory serving | Supported. |
+| Compiler/runtime split | Supported. |
+| `.spack` bundle compilation | Supported. |
+| `.spack` verification | Supported. |
+| Bundle startup extraction | Supported. |
+| Runtime per-request decompression | Not used. |
+| Runtime libvips dependency | Not required. |
+| Compiler libvips dependency | Required for compiler image. |
+| Manifest analysis and advanced layout optimization | Future work. |
+| Signatures, overlays, mmap, and offset sendfile | Future work. |
 
 ## Success criteria
 
-The first production-ready AOT milestone should satisfy:
+The production-ready AOT path should satisfy:
 
 - `spack-compiler compile ./dist -o app.spack` is deterministic for the same input and config.
+- `spack-compiler verify app.spack` passes before deployment.
 - `spack-runtime serve ./app.spack` serves assets without scanning the source directory.
 - Runtime startup does not run compression or image generation.
-- ETag, HEAD, 304, Range, SPA fallback, and compression variant selection work from the index.
+- Requests do not decompress the bundle repeatedly.
+- ETag, HEAD, 304, Range, SPA fallback, and compression variant selection work from prepared metadata.
 - Production runtime does not require libvips.
-- The runtime image is materially smaller than the all-in-one image.
-- Hot-path performance is not worse than the current prepared filesystem mode.
+- The runtime image is materially smaller than a compiler image.
+- Hot-path performance is not worse than the direct prepared filesystem mode.

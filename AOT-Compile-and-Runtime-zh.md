@@ -2,87 +2,100 @@
 
 ## 状态
 
-本页记录 SPACK 编译器与运行时拆分后的目标架构。这是设计方向，不代表所有能力已经实现。
+本页记录 SPACK 当前的 compiler/runtime 拆分，以及后续仍要推进的设计方向。
+
+从 `v2.0.3` 开始，SPACK 发布独立的 runtime 和 compiler 产物：
+
+- `spack-runtime` 可以服务普通前端 `dist` 目录，也可以服务 compiler 生成的 `.spack` bundle。
+- `spack-compiler` 负责构建期优化并写入 `.spack` bundle。
+- 压缩和图片生成属于 compiler 路径，不属于生产 runtime 路径。
+- runtime 不需要 libvips。
 
 ## 目标
 
-SPACK 应该把前端构建产物编译成不可变、预优化的 `.spack` 文件，然后由极简运行时提供 HTTP 静态资源交付。
+SPACK 应该把前端构建产物编译成不可变、预优化的 `.spack` 文件，然后由极简 runtime 提供 HTTP 静态资源交付。
 
 ```text
 前端构建产物
 -> spack-compiler compile ./dist -o app.spack
+-> spack-compiler verify app.spack
 -> spack-runtime serve ./app.spack
 -> HTTP 静态资源交付
 ```
 
-编译器可以比较重。运行时应该保持很小。
+为了兼容和简化迁移，直接目录服务能力仍然保留：
+
+```text
+前端构建产物
+-> spack-runtime serve ./dist
+-> 不经过 AOT 预优化的 HTTP 静态资源交付
+```
+
+compiler 可以比较重。runtime 应该保持很小。
 
 ## 发布产物
 
 | 产物 | 职责 |
 | --- | --- |
 | `spack-compiler` | 构建期工具。扫描资源、生成变体、写入 `.spack`、校验并输出报告。 |
-| `spack-runtime` | 生产运行时。加载 `.spack`、选择响应计划、发送 payload。 |
-| `spack-all-in-one` | 可选开发镜像或便利二进制。不是最小生产路径。 |
+| `spack-runtime` | 生产 runtime。加载 `.spack` 或服务本地目录，选择响应计划并发送 payload。 |
+| `spack` runtime 镜像 | 默认 Debian slim runtime 镜像。 |
+| `spack:alpine` runtime 镜像 | Alpine runtime flavor。 |
+| `spack-compiler` 镜像 | 包含 libvips 运行依赖的 Debian slim compiler 镜像。 |
 
-## 为什么拆分编译器和运行时
+## 为什么拆分 compiler 和 runtime
 
-当前运行时可以扫描文件、计算元数据、生成压缩变体、生成图片变体、重建 catalog，并管理 artifact cache。
+静态资源交付 runtime 不应该在生产环境携带构建期图片和压缩工具链。
 
-这些能力有价值，但会增加生产二进制体积、镜像体积、启动工作量、内存占用、后台 goroutine 和运行时不确定性。
+AOT 模型把确定性工作移动到构建期。生产环境只保留数据面：
 
-AOT 模型把确定性工作移动到构建期。生产环境只保留数据面。
+- 不包含运行时图片流水线。
+- 不包含运行时压缩流水线。
+- bundle 模式不需要 source watcher。
+- bundle 模式不需要 artifact cache janitor。
+- 请求路径不会每次解压 `.spack`。
 
 ## `.spack` 文件模型
 
-V1 应该使用类似归档包的文件，而不是完全不透明的裸二进制文件。
-
-推荐格式是“无整体压缩的归档包 + 运行时二进制索引”：
+当前 bundle 使用 zstd 作为 bundle 级压缩，并包含 SPACK metadata 供 runtime 加载和校验。
 
 ```text
 app.spack
 
-files/
-  index.html
-  assets/app.js
-  assets/app.css
-  assets/logo.png
-
-blobs/
-  sha256/<hash>
-  sha256/<hash>
-  sha256/<hash>
-
-.spack/
-  index.bin
-  manifest.json
-  report.json
-  checksums.json
+bundle header
+metadata / index
+compressed payload section
+verification data
 ```
 
-外层可以类似 ZIP 容器，但 entry 必须使用 store 模式，不做归档级压缩。
+关键 runtime 契约不是内部容器实现，而是：
 
-不要做整体压缩。每个资源本身已经可以有 Brotli、Gzip、Zstd 或图片变体。整体压缩会让 Range 和 offset 交付变复杂。
+- 相同输入和配置下，compiler 写出的 bundle 应该可复现。
+- bundle 发布前可以由 compiler 校验。
+- runtime 启动时校验 bundle。
+- runtime 启动时只解压一次 bundle 到受管临时目录。
+- 请求从解压后的本地文件服务，不会每次请求都解压 `.spack`。
 
-## 归档规则
+启动解压可以保持 runtime 简单，并保留高效的本地文件服务行为，同时避免把整个 bundle payload 常驻内存。
 
-编译器必须强制执行这些规则：
+## Bundle 规则
 
-- 所有 entry 必须是 store-only。
+compiler 必须强制执行这些规则：
+
 - entry path 使用 UTF-8，并统一为 `/` 分隔。
 - 拒绝绝对路径。
 - 拒绝 `..` 路径逃逸。
 - 拒绝反斜杠路径。
 - 拒绝符号链接。
-- `.spack/` 是 SPACK 保留目录。
+- SPACK metadata 路径为保留路径。
 - entry 按稳定顺序排序。
 - 时间戳由 reproducible 模式或 `SOURCE_DATE_EPOCH` 固定。
 - 文件权限固定。
-- 大 Bundle 必须支持 ZIP64。
+- bundle 校验必须拒绝 malformed metadata、非法路径和截断 payload。
 
-## 运行时索引
+## Runtime 索引
 
-`.spack/index.bin` 是运行时热路径索引。运行时不应该在每次请求时扫描归档文件名。
+runtime 不应该在每次请求时扫描源目录或 bundle entry。
 
 索引应该包含：
 
@@ -92,33 +105,32 @@ blobs/
 - Header 表。
 - 变体表。
 - Blob 表。
-- Archive entry 表。
 - 完整性元数据。
 
-响应指向 blob。blob 指向归档 entry 和字节范围。
+响应指向 compiler 准备好的 payload，或者直接目录 catalog 中的 payload。
 
 ```text
 route path
 -> route id
 -> selected response id
--> blob id
--> archive entry offset + length
+-> selected encoding variant
+-> extracted local file 或 direct source file
 -> payload delivery
 ```
 
 ## 可以做的预优化
 
-编译器可以提前完成所有不依赖单个请求的工作。
+compiler 可以提前完成所有不依赖单个请求的工作。
 
 ### 路由索引
 
-编译器负责路径归一化、重复路径检测、大小写冲突检测、SPA fallback 目标校验，并写入路由记录。
+compiler 负责路径归一化、重复路径检测、大小写冲突检测、SPA fallback 目标校验，并写入路由记录。
 
-运行时只做路由查找。
+runtime 只做路由查找。
 
 ### 响应计划
 
-编译器写入响应记录，包括：
+compiler 写入响应记录，包括：
 
 - 状态码。
 - Content-Type。
@@ -131,39 +143,39 @@ route path
 - 安全响应头。
 - Payload 引用。
 
-运行时只需要选择响应计划并写出。
+runtime 只需要选择响应计划并写出。
 
 ### 压缩变体
 
-编译器根据预算和收益率生成 Brotli、Gzip、Zstd 变体。
+compiler 根据预算和收益率生成 Brotli、Gzip、Zstd 变体。
 
-运行时根据 `Accept-Encoding` 查表选择变体。
+runtime 根据 `Accept-Encoding` 查表选择变体。
 
 ### 图片变体
 
-图片生成默认应该属于编译器。
+图片生成属于 compiler。
 
-编译器可以使用 libvips 生成不同宽度和格式的图片变体。运行时不需要 libvips。
+compiler 使用支持 libvips 的构建或镜像生成不同宽度和格式的图片变体。runtime 不需要 libvips。
 
-编译器应该强制执行：
+compiler 应该强制执行：
 
 - 不放大原图。
 - 最大源文件字节数。
 - 最大解码像素数。
 - 单资源最大变体数量。
-- 最大 Bundle 膨胀比例。
+- 最大 bundle 膨胀比例。
 - 最小收益率。
 - 图片格式能力检测。
 
 ### Blob 去重
 
-编译器对 payload 做 hash，相同内容只保存一次。
+当 bundle layout 支持时，compiler 对 payload 做 hash，相同内容只保存一次。
 
 去重范围包括原始文件、压缩变体、图片变体和源目录中的重复文件。
 
 ### 归档布局
 
-编译器应该把首屏热资源放在相邻位置：
+compiler 应该把首屏热资源放在相邻位置：
 
 - `index.html`。
 - 入口 CSS。
@@ -174,20 +186,9 @@ route path
 
 大下载文件、source map 和冷资源可以放在后面。
 
-### 内存缓存计划
-
-编译器可以给 blob 标记：
-
-- `hot`。
-- `critical`。
-- `memoryEligible`。
-- `rangeEligible`。
-
-运行时可以根据内存预算加载符合条件的小 blob，不需要扫描归档。
-
 ### HTML 和 Manifest 分析
 
-编译器可以分析 `index.html`、Vite manifest、Webpack manifest、Rspack manifest 和自定义资源清单。
+compiler 可以分析 `index.html`、Vite manifest、Webpack manifest、Rspack manifest 和自定义资源清单。
 
 它可以校验缺失引用，并生成 resource hints。
 
@@ -195,71 +196,77 @@ V1 应该优先生成 `Link` 响应头，而不是直接改写 HTML。
 
 ### 条件请求和 Range 元数据
 
-编译器提前准备 ETag、HEAD、304、Range、206、416 所需的元数据。
+compiler 提前准备 ETag、HEAD、304、Range、206、416 所需的元数据。
 
-V1 建议 Range 请求优先使用 identity payload，不对预压缩变体做字节范围交付。
+Range 请求优先使用 identity payload，不对预压缩变体做字节范围交付。
 
-## 运行时职责
+## Runtime 职责
 
-运行时应该负责：
+runtime 应该负责：
 
-- 打开 `.spack`。
-- 校验 header 和 index 边界。
-- 加载 `index.bin`。
+- 打开 `.spack` 或本地源目录。
+- 启动时校验 bundle metadata 和边界。
+- 启动时只解压一次 `.spack` 到受管临时目录。
 - 构建或加载路由查找结构。
 - 选择响应计划。
-- 按 archive entry offset 发送 payload。
+- 服务解压后的本地文件或直接源文件。
 - 提供健康检查、指标、日志和优雅关闭。
 
-默认运行时不应该包含：
+默认 runtime 不应该包含：
 
 - libvips。
 - 运行时图片流水线。
 - 运行时压缩流水线。
-- Source watcher。
-- Catalog rescan。
-- Artifact janitor。
-- 动态 artifact cache。
-- 运行时源文件 hash。
+- bundle 模式的 source watcher。
+- bundle 模式的 catalog rescan。
+- bundle 模式的 artifact janitor。
+- bundle 模式的动态 artifact cache。
+- bundle 模式的运行时源文件 hash。
 
-## 校验
+## 校验与检查
 
 `spack-compiler verify app.spack` 应该支持完整校验。
+
+`spack-compiler decompile app.spack` 应该支持为 CI 和调试提取或检查 bundle 内容。
 
 `spack-runtime serve app.spack` 应该支持快速启动校验。
 
 校验范围包括：
 
-- 归档 entry 规则。
-- `index.bin` 格式版本。
+- Bundle path 规则。
+- Metadata 格式版本。
 - Section 边界。
 - Route 引用。
 - Response 引用。
 - Blob 引用。
-- Archive entry offset。
-- Blob hash。
+- Payload hash。
 - Bundle hash。
 
-## 实施阶段
+## 实现状态
 
-| 阶段 | 交付内容 |
+| 能力 | 状态 |
 | --- | --- |
-| 1 | 引入 `PayloadRef`，统一文件、内存和归档 payload 交付。 |
-| 2 | 引入不依赖 Fiber 和 Go 内存布局的 Compile IR。 |
-| 3 | 实现 `.spack` 归档 writer 和 `index.bin`。 |
-| 4 | 增加 `spack-compiler compile ./dist -o app.spack`。 |
-| 5 | 增加 `spack-runtime serve ./app.spack`。 |
-| 6 | 将压缩和图片生成迁移到 compiler。 |
-| 7 | 增加 manifest 分析、布局优化、签名、overlay、mmap 和 offset sendfile。 |
+| runtime 直接目录服务 | 已支持。 |
+| compiler/runtime 拆分 | 已支持。 |
+| `.spack` bundle 编译 | 已支持。 |
+| `.spack` 校验 | 已支持。 |
+| bundle 启动解压 | 已支持。 |
+| runtime 每请求解压 | 不使用。 |
+| runtime libvips 依赖 | 不需要。 |
+| compiler libvips 依赖 | compiler 镜像需要。 |
+| manifest 分析和高级 layout 优化 | 后续工作。 |
+| 签名、overlay、mmap 和 offset sendfile | 后续工作。 |
 
 ## 成功标准
 
-第一阶段可生产使用的 AOT 里程碑应该满足：
+生产可用的 AOT 路径应该满足：
 
 - 相同输入和配置下，`spack-compiler compile ./dist -o app.spack` 产物可复现。
+- 部署前 `spack-compiler verify app.spack` 通过。
 - `spack-runtime serve ./app.spack` 不扫描源目录即可服务资源。
-- 运行时启动不执行压缩和图片生成。
-- ETag、HEAD、304、Range、SPA fallback 和压缩变体选择都来自索引。
-- 生产运行时不依赖 libvips。
-- Runtime 镜像明显小于 all-in-one 镜像。
-- 热路径性能不低于当前 prepared filesystem mode。
+- runtime 启动不执行压缩和图片生成。
+- 请求不会重复解压 bundle。
+- ETag、HEAD、304、Range、SPA fallback 和压缩变体选择都来自准备好的 metadata。
+- 生产 runtime 不依赖 libvips。
+- runtime 镜像明显小于 compiler 镜像。
+- 热路径性能不低于 direct prepared filesystem mode。
