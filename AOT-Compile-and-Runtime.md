@@ -157,6 +157,8 @@ Image generation belongs in the compiler.
 
 The compiler uses libvips-capable builds/images to generate width and format variants. The runtime does not need libvips.
 
+The common matrix controls are `--image.enable`, `--image.widths`, and `--image.formats`. Release verification and Refine AOT benchmarks forward the same settings through `SPACK_IMAGE_ENABLE`, `SPACK_IMAGE_WIDTHS`, and `SPACK_IMAGE_FORMATS`.
+
 The compiler should enforce:
 
 - No upscaling.
@@ -222,6 +224,26 @@ The runtime should not include by default:
 - Artifact janitor for bundle mode.
 - Dynamic artifact cache for bundle mode.
 - Runtime hashing of source files for bundle mode.
+
+## Compiler reports and source sidecar trust
+
+From the next release after `v2.0.5`, `spack-compiler compile` supports an optional JSON report:
+
+```powershell
+spack-compiler compile ./dist -o app.spack --report compile-report.json
+```
+
+The report records:
+
+- input asset count
+- variant count
+- source sidecar count
+- source bytes
+- bundle bytes
+- compile duration
+- compression mode
+
+External compression sidecars from frontend build output are treated as untrusted until validated. SPACK validates both the HTTP content coding and, for binary image assets, the decoded payload magic. For example, `hero.png.gz` must be a valid gzip stream and must decode to PNG bytes before it can be registered as a source sidecar variant. Invalid sidecars are ignored and the runtime falls back to the real source file.
 
 ## Verification and inspection
 

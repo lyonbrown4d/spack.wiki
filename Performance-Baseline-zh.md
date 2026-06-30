@@ -32,12 +32,15 @@ $env:K6_DURATION='2m'
 task perf:aot:refine:baseline
 ```
 
+图片矩阵变量会透传到 compiler 容器。保持 `SPACK_IMAGE_ENABLE=false` 可以得到纯静态资源基线；打开后可测量 compiler 生成图片变体的场景。
+
 生成文件：
 
 ```text
 tmp/k6/results/refine-aot-baseline-summary.md
 tmp/k6/results/refine-aot-baseline-summary.json
 tmp/k6/results/*-baseline-rN.json
+tmp/k6/results/refine-aot-startup-baseline-rN.json
 ```
 
 ## 测试环境
@@ -60,6 +63,16 @@ tmp/k6/results/*-baseline-rN.json
 | runtime 基准镜像 | `spack-k6-bench:local`，`sha256:86d46ba8b02ece272d54e3b92d35508ebc2c45223eddea5adaef3ea1ec944f56` |
 | compiler 基准镜像 | `spack-compiler-bench:local`，`sha256:5d35e5926fb24e493379720505851d0a8ed34d697a742798f15a8fa6b6ec7247` |
 | k6 镜像 | `grafana/k6:latest`，`sha256:632ddbc81a4a9fdc9e597da91ab1d8fcf1916dd988b43b4a4559d2f8d8e73d47` |
+
+## 启动就绪时间采样
+
+Refine AOT benchmark 现在会在 Docker Compose 启动 direct 和 AOT runtime 容器后，立即记录启动就绪时间。每一轮都会写入：
+
+```text
+tmp/k6/results/refine-aot-startup-baseline-rN.json
+```
+
+每个文件包含 direct runtime ready 毫秒数和 AOT runtime ready 毫秒数。这组数据用于捕获 bundle 启动解压和 direct catalog bootstrap 的回归。
 
 ## 基线结果
 

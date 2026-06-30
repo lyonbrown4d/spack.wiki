@@ -15,7 +15,7 @@
 - [缓存与性能](Cache-and-Performance)
 - [性能基线](Performance-Baseline-zh)
 - [可观测性](Observability)
-- [开发与发布](Development-and-Release)
+- [开发与发布](Development-and-Release-zh)
 - [常见问题](FAQ)
 
 ## English
@@ -35,4 +35,3 @@
 - [Observability](Observability)
 - [Development and Release](Development-and-Release)
 - [FAQ](FAQ)
-

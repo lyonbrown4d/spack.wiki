@@ -157,6 +157,8 @@ runtime 根据 `Accept-Encoding` 查表选择变体。
 
 compiler 使用支持 libvips 的构建或镜像生成不同宽度和格式的图片变体。runtime 不需要 libvips。
 
+常用矩阵参数是 --image.enable、--image.widths 和 --image.formats。发布校验和 Refine AOT benchmark 会通过 SPACK_IMAGE_ENABLE、SPACK_IMAGE_WIDTHS、SPACK_IMAGE_FORMATS 透传同一组设置。
+
 compiler 应该强制执行：
 
 - 不放大原图。
@@ -222,6 +224,26 @@ runtime 应该负责：
 - bundle 模式的 artifact janitor。
 - bundle 模式的动态 artifact cache。
 - bundle 模式的运行时源文件 hash。
+
+## Compiler 报告和 source sidecar 信任策略
+
+从 `v2.0.5` 之后的下一次发布开始，`spack-compiler compile` 支持可选 JSON 报告：
+
+```powershell
+spack-compiler compile ./dist -o app.spack --report compile-report.json
+```
+
+报告会记录：
+
+- 输入 asset 数量。
+- variant 数量。
+- source sidecar 数量。
+- 源文件总字节数。
+- bundle 文件字节数。
+- 编译耗时。
+- 压缩模式。
+
+前端构建产物里的外部压缩 sidecar 默认不直接信任。SPACK 会同时校验 HTTP content coding，以及二进制图片资源解码后的 magic。例如 `hero.png.gz` 必须是合法 gzip 流，并且解码后必须是 PNG 字节，才会被注册为 source sidecar variant。无效 sidecar 会被忽略，runtime 会 fallback 到真实源文件。
 
 ## 校验与检查
 

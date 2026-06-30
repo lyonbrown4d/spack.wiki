@@ -32,12 +32,15 @@ $env:K6_DURATION='2m'
 task perf:aot:refine:baseline
 ```
 
+The image matrix variables are forwarded to the compiler container. Keep `SPACK_IMAGE_ENABLE=false` for a pure static baseline, or enable it to measure compiler-generated image variants.
+
 Generated files:
 
 ```text
 tmp/k6/results/refine-aot-baseline-summary.md
 tmp/k6/results/refine-aot-baseline-summary.json
 tmp/k6/results/*-baseline-rN.json
+tmp/k6/results/refine-aot-startup-baseline-rN.json
 ```
 
 ## Test Environment
@@ -60,6 +63,16 @@ Run date: 2026-06-26.
 | Runtime benchmark image | `spack-k6-bench:local`, `sha256:86d46ba8b02ece272d54e3b92d35508ebc2c45223eddea5adaef3ea1ec944f56` |
 | Compiler benchmark image | `spack-compiler-bench:local`, `sha256:5d35e5926fb24e493379720505851d0a8ed34d697a742798f15a8fa6b6ec7247` |
 | k6 image | `grafana/k6:latest`, `sha256:632ddbc81a4a9fdc9e597da91ab1d8fcf1916dd988b43b4a4559d2f8d8e73d47` |
+
+## Startup readiness samples
+
+The Refine AOT benchmark now also records startup readiness samples immediately after Docker Compose starts the direct and AOT runtime containers. Each round writes:
+
+```text
+tmp/k6/results/refine-aot-startup-baseline-rN.json
+```
+
+Each file contains direct runtime ready time and AOT runtime ready time in milliseconds. These samples are intended to catch regressions in bundle startup extraction and direct catalog bootstrap time.
 
 ## Baseline Result
 

@@ -1,34 +1,21 @@
-# 开发与发布 / Development and Release
+# Development and Release
 
-本页覆盖本地开发、测试、性能 profile、CI 和 release 流程。
+This page covers local development, validation, profiling, CI, and release operations.
 
-This page covers local development, tests, profiling, CI, and release flow.
-
-## 环境 / Environment
-
-主要技术栈：
-
-- Go `1.26.4`
-- Fiber v3
-- `dix` for dependency injection and lifecycle
-- `collectionx`, `lo`, `mo` for collection and option-style helpers
-- `gocron` for internal scheduled tasks
-- `observabilityx` for metrics integration
-- GoReleaser for GitHub Release, GHCR images, and Docker Hub images
-- Docker Buildx for local fallback image publishing
+## Environment
 
 Main stack:
 
 - Go `1.26.4`
 - Fiber v3
 - `dix` for dependency injection and lifecycle
-- `collectionx`, `lo`, `mo` for collection and option-style helpers
-- `gocron` for internal scheduled tasks
+- `collectionx`, `lo`, and `mo` for collection and option helpers
+- `gocron` for scheduled internal tasks
 - `observabilityx` for metrics integration
-- GoReleaser for GitHub Release, GHCR images, and Docker Hub images
-- Docker Buildx for local fallback image publishing
+- GoReleaser for GitHub Release assets and Linux packages
+- Docker Buildx for GHCR and Docker Hub images
 
-## 常用开发命令 / Common Development Commands
+## Common development commands
 
 ```powershell
 task test
@@ -37,43 +24,12 @@ task check
 task build
 ```
 
-说明：
+- `task test`: runs `go test ./...`.
+- `task lint`: runs `golangci-lint run ./...`.
+- `task check`: runs staticcheck.
+- `task build`: builds the current-platform runtime binary.
 
-- `task test`: `go test ./...`
-- `task lint`: `golangci-lint run ./...`
-- `task check`: staticcheck
-- `task build`: 构建当前平台 binary
-
-Description:
-
-- `task test`: `go test ./...`
-- `task lint`: `golangci-lint run ./...`
-- `task check`: staticcheck
-- `task build`: build current-platform binary
-
-## SPA Fixture
-
-```powershell
-pnpm -C test build
-$env:SPACK_ASSETS_ROOT = (Resolve-Path .\test\build\dist).Path
-go run .
-```
-
-或：
-
-```powershell
-pnpm -C test build
-go run . --assets.root=./test/build/dist --assets.path=/ --assets.entry=index.html
-```
-
-This fixture validates:
-
-- static asset serving
-- SPA fallback
-- runtime compression sidecar selection
-- catalog route when debug is enabled
-
-## Benchmark and Profiling
+## Benchmark and profiling
 
 ```powershell
 task perf:bench
@@ -81,9 +37,10 @@ task perf:bench:static
 task perf:k6
 task perf:k6:frontend
 task perf:k6:split
+task perf:aot:refine:baseline
 ```
 
-Profile：
+Profile commands:
 
 ```powershell
 task perf:profile:resolver
@@ -93,15 +50,11 @@ task perf:profile:http
 go tool pprof .\tmp\perf\http.cpu.pprof
 ```
 
-中文：k6 系列任务需要 Docker，会构建本地 benchmark 镜像，然后运行 SPACK direct、SPACK AOT、Nginx 和 k6 容器。
-
-English: The k6 tasks require Docker. They build local benchmark images, then run SPACK direct, SPACK AOT, Nginx, and k6 containers.
+The k6 tasks require Docker. They build benchmark images and run SPACK direct, SPACK AOT, Nginx, and k6 containers.
 
 ## CI
 
-GitHub Actions `CI` workflow 在 push 和 pull request 时运行：
-
-The GitHub Actions `CI` workflow runs on push and pull request:
+The GitHub Actions CI workflow runs on push and pull request:
 
 - Go setup from `go.mod`
 - install Task
@@ -110,27 +63,20 @@ The GitHub Actions `CI` workflow runs on push and pull request:
 - `task test`
 - `task build`
 
-CI 覆盖：
+CI currently covers:
 
 - `ubuntu-latest`
 - `windows-latest`
 
-CI platforms:
+## Tag-driven release
 
-- `ubuntu-latest`
-- `windows-latest`
-
-## Release
-
-发布由 tag 触发：
-
-Release is tag-driven:
+Normal release flow is tag-driven:
 
 ```powershell
-task release VERSION=2.0.3
+task release VERSION=2.0.5
 ```
 
-或自动递增：
+Or use automatic version bumps:
 
 ```powershell
 task release:bump:patch
@@ -138,31 +84,65 @@ task release:bump:minor
 task release:bump:major
 ```
 
-Tag 格式：
+Tags use the `vX.Y.Z` format.
 
-```text
-v2.0.3
+## Local release flow
+
+When GitHub Actions cannot run, use the local release workflow:
+
+```powershell
+task release:local
 ```
 
-## 发布产物 / Release Artifacts
+The task runs `scripts/release-local.sh` through Goyek. It performs:
 
-GoReleaser 发布：
+- Builds a Linux release runner image from `docker/release-runner.Dockerfile`.
+- Runs GoReleaser inside Linux with `--skip=docker` for GitHub Release archives and Linux packages.
+- Prepares the Docker build context from `dist/`.
+- Pushes runtime Debian images.
+- Pushes compiler Debian images.
+- Pushes runtime Alpine images.
+- Verifies image manifests and GHCR package visibility.
 
-- GitHub Release archives
-- checksums
-- Linux deb/rpm/apk packages
-- GHCR container images
-- Docker Hub container images
+Useful variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SPACK_RELEASE_TAG` | latest `v*` tag | Release tag to publish. |
+| `SPACK_RUNTIME_PLATFORMS` | `linux/amd64,linux/arm64` | Runtime Debian platforms. |
+| `SPACK_COMPILER_PLATFORMS` | `linux/amd64` | Compiler Debian platforms. |
+| `SPACK_ALPINE_PLATFORMS` | `linux/amd64` | Runtime Alpine platforms. |
+| `SPACK_PUSH_GHCR` | `true` | Push GHCR tags. |
+| `SPACK_PUSH_DOCKER_HUB` | `true` | Push Docker Hub tags. |
+
+## Release verification
+
+After publishing, run:
+
+```powershell
+task release:verify
+```
+
+The task runs `scripts/release-verify.sh` through Goyek. It verifies the published images instead of local images. Compiler-side image variant generation is disabled by default for speed, but can be enabled with `SPACK_IMAGE_ENABLE=true`, `SPACK_IMAGE_WIDTHS`, and `SPACK_IMAGE_FORMATS` when validating an image matrix:
+
+- Inspect runtime, compiler, and Alpine manifests.
+- Compile a fixture `dist` directory with the published compiler image.
+- Verify the generated `.spack` bundle.
+- Start direct runtime and AOT runtime containers with read-only root filesystems and dropped capabilities.
+- Check `/livez`, HTML, JavaScript, Range requests, and browser-like image requests.
+- Confirm invalid external `.gz` sidecars are not trusted as gzip responses.
+
+## Release artifacts
 
 GoReleaser publishes:
 
 - GitHub Release archives
-- checksums
-- Linux deb/rpm/apk packages
-- GHCR container images
-- Docker Hub container images
+- `checksums.txt`
+- Linux `deb`, `rpm`, and `apk` packages
+- Runtime archives for Linux, macOS, and Windows
+- Compiler archive for Linux amd64
 
-镜像仓库：
+Images:
 
 ```text
 ghcr.io/lyonbrown4d/spack
@@ -171,106 +151,35 @@ ghcr.io/lyonbrown4d/spack-compiler
 lyonbrown4d/spack-compiler
 ```
 
-Tags：
+Tags:
 
-| Repository | Tag | 说明 / Description |
+| Repository | Tag | Description |
 | --- | --- | --- |
-| `spack` | `latest` | Debian slim runtime latest |
-| `spack` | `<version>` | Debian slim runtime version |
-| `spack` | `debian` | Debian slim runtime latest |
-| `spack` | `debian-<version>` | Debian slim runtime version |
-| `spack` | `alpine` | Alpine runtime latest |
-| `spack` | `alpine-<version>` | Alpine runtime version |
-| `spack-compiler` | `latest` | Debian slim compiler latest with libvips runtime libraries |
-| `spack-compiler` | `<version>` | Debian slim compiler version with libvips runtime libraries |
-| `spack-compiler` | `debian` | Debian slim compiler latest with libvips runtime libraries |
-| `spack-compiler` | `debian-<version>` | Debian slim compiler version with libvips runtime libraries |
+| `spack` | `latest` | Debian slim runtime latest. |
+| `spack` | `<version>` | Debian slim runtime version. |
+| `spack` | `debian` | Debian slim runtime latest. |
+| `spack` | `debian-<version>` | Debian slim runtime version. |
+| `spack` | `alpine` | Alpine runtime latest. |
+| `spack` | `alpine-<version>` | Alpine runtime version. |
+| `spack-compiler` | `latest` | Debian slim compiler latest with libvips runtime libraries. |
+| `spack-compiler` | `<version>` | Debian slim compiler version with libvips runtime libraries. |
+| `spack-compiler` | `debian` | Debian slim compiler latest with libvips runtime libraries. |
+| `spack-compiler` | `debian-<version>` | Debian slim compiler version with libvips runtime libraries. |
 
-## v2.0.3 发布记录 / v2.0.3 Release Record
+## v2.0.5 release record
 
-- Release: https://github.com/lyonbrown4d/spack/releases/tag/v2.0.3
-- Runtime Debian digest: `sha256:cae38c9974f6aa9e9bf5714210988533749b22237e5999311b91cbf07478e600`
-- Runtime Alpine digest: `sha256:0714dadd3302affdb8fd32ddc659c9bf7b7154b34ba278af7e2ffcebe36651d7`
-- Compiler Debian digest: `sha256:2e2bb7b3ce57f0948b55c9999592208a6116a8e6973c956c3d4079a23f0b41d6`
+- Release: https://github.com/lyonbrown4d/spack/releases/tag/v2.0.5
+- Runtime Debian digest: `sha256:e7a23b4bc3f64ce5cbf06b1ddd754557796eaeb44a035e23d607c60cd6ed77bb`
+- Runtime Alpine digest: `sha256:16298d065a24421dacdba4446822e734c1c0cb2fa34fbaca30b299151d1d2536`
+- Compiler Debian digest: `sha256:5823a000b3a05024abc09c7803a745bdff29be030f94afecada517f9bc937d71`
 
-说明：`v2.0.3` 在 GitHub Actions 被账号权限阻断时使用本地 Linux Docker 环境完成手动发布。GitHub Release 产物由 GoReleaser 生成；容器镜像由 Docker Buildx 手动推送到 GHCR 和 Docker Hub。
+`v2.0.5` was published locally because GitHub Actions was not available. GitHub Release assets were generated by GoReleaser in a Linux container; images were pushed with Docker Buildx from Docker Desktop.
 
-Note: `v2.0.3` was manually published from a local Linux Docker environment because GitHub Actions was blocked by account permissions. GitHub Release assets were generated by GoReleaser; container images were pushed manually with Docker Buildx to GHCR and Docker Hub.
-
-## 发布流程图 / Release Flow
-
-```mermaid
-flowchart LR
-    Commit["main branch commit"] --> Tag["push v* tag"]
-    Tag --> Action["GitHub Actions Release workflow"]
-    Action --> GoReleaser["GoReleaser"]
-    GoReleaser --> Archives["GitHub Release archives"]
-    GoReleaser --> Checksums["checksums.txt"]
-    GoReleaser --> Packages["deb/rpm/apk packages"]
-    GoReleaser --> RuntimeImages["runtime images"]
-    GoReleaser --> CompilerImages["compiler images"]
-    RuntimeImages --> GHCR["ghcr.io/lyonbrown4d/spack"]
-    RuntimeImages --> DockerHub["lyonbrown4d/spack"]
-    CompilerImages --> CompilerGHCR["ghcr.io/lyonbrown4d/spack-compiler"]
-    CompilerImages --> CompilerDockerHub["lyonbrown4d/spack-compiler"]
-```
-
-## 手动发布 fallback / Manual Release Fallback
-
-当 GitHub Actions 无法触发时，可以本地发布，但必须使用 Linux 环境。Windows 本机 GoReleaser 不适合构建 `spack-compiler` 的 Linux CGO/libvips 目标。
-
-When GitHub Actions cannot run, a local release is possible, but it must use a Linux environment. Native Windows GoReleaser is not suitable for building the Linux CGO/libvips target of `spack-compiler`.
-
-推荐顺序：
-
-- 先确认 `go test ./...` 和 `golangci-lint run ./...` 通过。
-- 使用 `task release VERSION=x.y.z` 创建并推送 tag。
-- 在 Linux Docker 环境中运行 GoReleaser 官方二进制生成 GitHub Release assets。
-- 使用 Docker Buildx 推送 runtime Debian、runtime Alpine 和 compiler Debian 镜像。
-- 更新 Wiki 中的 release record 和 image digest。
-
-Recommended order:
-
-- Confirm `go test ./...` and `golangci-lint run ./...` pass first.
-- Use `task release VERSION=x.y.z` to create and push the tag.
-- Run the official GoReleaser binary inside a Linux Docker environment to publish GitHub Release assets.
-- Use Docker Buildx to push runtime Debian, runtime Alpine, and compiler Debian images.
-- Update the Wiki release record and image digests.
-
-## Docker Hub Credentials
-
-Release workflow 需要两个 repository secrets：
-
-- `DOCKERHUB_USERNAME`: Docker Hub username, currently `lyonbrown4d`
-- `DOCKERHUB_TOKEN`: Docker Hub Access Token with image push permission
-
-The Release workflow logs in to both GHCR and Docker Hub before running GoReleaser.
-
-## 本地发布校验 / Local Release Validation
-
-```powershell
-task release:goreleaser:check
-task release:goreleaser:snapshot
-```
-
-中文：正式发布前应先跑 `release:goreleaser:check`。如果改动涉及 Dockerfile、GoReleaser 或平台矩阵，建议跑 snapshot release。
-
-English: Run `release:goreleaser:check` before publishing. If Dockerfile, GoReleaser, or platform matrix changes, run a snapshot release locally.
-
-## 贡献约定 / Contribution Notes
-
-- 优先通过 `dix` module/lifecycle 装配依赖。
-- 面向 collection 的简化优先考虑 `collectionx`, `lo`, `mo`。
-- 错误应使用 `oops` 包装并保留上下文。
-- 不通过 `nolint` 或调整 lint 配置绕过问题。
-- 避免在配置层暴露内部 scheduler 细节。
-- 性能改动应补 benchmark 或至少跑相关 profile。
-
-Contribution conventions:
+## Contribution rules
 
 - Prefer `dix` module/lifecycle for dependency wiring.
 - Prefer `collectionx`, `lo`, and `mo` for collection-oriented simplification.
 - Wrap errors with `oops` and keep useful context.
-- Do not bypass lint issues with `nolint` or lint config changes.
-- Do not expose internal scheduler details as user configuration.
-- Performance changes should add benchmarks or at least run relevant profiles.
+- Do not bypass lint issues with `nolint` or lint configuration changes.
+- Avoid exposing internal scheduler details as user configuration.
+- Performance changes should add benchmarks or at least run the relevant profiles.
