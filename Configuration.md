@@ -84,6 +84,20 @@ Image generation is batched per source asset: SPACK decodes a source image once,
 
 `max_memory_bytes` is a global estimated decoded image memory budget shared by image generation work in the engine instance. A batch estimates source and pyramid memory before full decode and waits for budget capacity; if one batch exceeds the budget it is skipped.
 
+## Stale asset recovery
+
+`frontend.stale_asset_recovery.enable` is `true` by default. Disable it when a missing asset should remain a 404:
+
+```yaml
+frontend:
+  stale_asset_recovery:
+    enable: false
+```
+
+After a deployment, an old HTML page may request a fingerprinted JavaScript chunk that no longer exists, such as `assets/chunk.abc123def456.js`. If the runtime cannot resolve that request, stale asset recovery returns a small JavaScript response with HTTP `200`, `Content-Type: application/javascript`, and `Cache-Control: no-store`. The script calls `location.reload()` to request the current page again. The same setting applies to direct-directory and AOT bundle delivery.
+
+This is a fallback for missing fingerprinted `.js` requests, not a browser-cache version check. It does not apply to CSS, images, or non-fingerprinted JavaScript. A request served entirely from a browser cache, service worker, or CDN never reaches this fallback. A reload can still receive stale HTML if an upstream cache does not revalidate it. Keeping old chunks available during a deployment is more reliable when uninterrupted sessions are required.
+
 ## Deployment checks
 
 Validate a file without starting the server:

@@ -85,6 +85,12 @@ Policy:
 - Compression variants must include `Vary: Accept-Encoding`.
 - Image format negotiation should emit corresponding `Vary` information.
 
+## 旧版本资源恢复 / Stale Asset Recovery
+
+中文：`frontend.stale_asset_recovery.enable` 默认开启。旧页面请求已经不存在的带指纹 `.js` 文件时，运行时会返回 `200`、`application/javascript` 和 `Cache-Control: no-store` 的刷新脚本，尝试重新加载页面。这与小文件内存缓存及带指纹文件的长期 `immutable` 缓存是不同的机制；CSS、图片和普通 JS 不会触发。浏览器、Service Worker 或 CDN 若自行命中旧资源，请求不会到达该兜底。详见[配置参考](Configuration-zh)。
+
+English: `frontend.stale_asset_recovery.enable` is on by default. If an old page requests a fingerprinted `.js` file that the runtime cannot resolve, SPACK responds with a reload script using `200`, `application/javascript`, and `Cache-Control: no-store`. This is separate from the small-file memory cache and long-lived `immutable` caching of fingerprinted assets. It does not cover CSS, images, or plain JavaScript, and cannot act when a browser, service worker, or CDN serves the request without contacting SPACK. See [Configuration](Configuration).
+
 ## Memory Cache
 
 Memory cache 面向小型热文件：

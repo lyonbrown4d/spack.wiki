@@ -84,6 +84,20 @@ image:
 
 `max_memory_bytes` 是图片引擎实例共享的全局预估解码内存预算。每个批次会在完整解码前预估源图和金字塔内存，并等待预算容量；如果单个批次超过预算，则跳过该批次。
 
+## 旧版本资源恢复
+
+`frontend.stale_asset_recovery.enable` 默认是 `true`。如果希望资源缺失时保持 404，可以关闭：
+
+```yaml
+frontend:
+  stale_asset_recovery:
+    enable: false
+```
+
+发布新版本后，旧 HTML 页面可能继续请求已被删除的带指纹 JavaScript 分块，例如 `assets/chunk.abc123def456.js`。如果运行时无法解析这个请求，旧版本资源恢复会返回一段 JavaScript，HTTP 状态为 `200`，并设置 `Content-Type: application/javascript` 和 `Cache-Control: no-store`。脚本调用 `location.reload()`，尝试重新获取当前页面。该开关同时适用于直接目录和 AOT 包交付。
+
+这只是带指纹 `.js` 请求失败时的兜底，不是浏览器缓存版本检测。CSS、图片和不带指纹的 JavaScript 不会触发它。若请求直接命中浏览器缓存、Service Worker 或 CDN，就不会到达这段运行时逻辑。若上游缓存没有重新验证 HTML，刷新后仍可能得到旧页面。需要保持旧会话不中断时，发布期间继续提供旧分块更可靠。
+
 ## 部署检查
 
 不启动服务，只校验配置文件：
